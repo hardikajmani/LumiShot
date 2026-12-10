@@ -81,7 +81,7 @@ export const useStudioStore = create<StudioStore & StudioActions>((set) => ({
   loadProject: (state) => set(state),
   resetWorkspace: () => set({
     subjectKind: 'portrait', subjectVisible: true, cameraVisible: true, selectedObject: null,
-    subjectImage: '', subjectX: 405, subjectY: 300, subjectLocked: false,
+    subjectImage: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=1200&q=88', subjectX: 405, subjectY: 300, subjectLocked: false,
     cameraX: 405, cameraY: 470, cameraRotation: 0,
     lights: [], camera: { aperture: 2.8, shutterSpeed: 125, iso: 200, whiteBalance: 'Auto', whiteKelvin: 5600, focalLength: 85 },
     selectedLightId: null, activePreset: 'Blank studio', beforeSnapshot: null,

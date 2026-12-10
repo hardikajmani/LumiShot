@@ -71,72 +71,65 @@ export const PreviewCanvas = forwardRef<PreviewHandle>(function PreviewCanvas(_,
         const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight)
         const dw = image.naturalWidth * scale
         const dh = image.naturalHeight * scale
+        const exposureStops = (state.camera.aperture <= 2 ? 0.18 : state.camera.aperture <= 4 ? 0 : -0.12)
+          + (125 / state.camera.shutterSpeed > 1 ? 0.12 : -0.08)
+          + Math.log2(state.camera.iso / 200) * 0.18
+        const exposure = Math.pow(2, exposureStops)
+        ctx.filter = `brightness(${Math.max(0.65, Math.min(1.35, exposure))}) contrast(${Math.max(0.8, 1 + (4 - state.camera.aperture) * 0.012)})`
         ctx.drawImage(image, (width - dw) / 2, (height - dh) / 2, dw, dh)
+        ctx.filter = 'none'
       } else {
         renderFallback()
       }
 
-      let pixels: ImageData
-      try {
-        pixels = ctx.getImageData(0, 0, width, height)
-      } catch {
-        return
-      }
-
-      const exposureStops = (state.camera.aperture <= 2 ? 0.18 : state.camera.aperture <= 4 ? 0 : -0.12)
-        + (125 / state.camera.shutterSpeed > 1 ? 0.12 : -0.08)
-        + Math.log2(state.camera.iso / 200) * 0.18
-      const exposure = Math.pow(2, exposureStops)
       const subjectCx = (state.subjectX / 820) * width
       const subjectCy = (state.subjectY / 520) * height
       const subjectRx = state.subjectKind === 'portrait' ? 118 : 150
       const subjectRy = state.subjectKind === 'portrait' ? 155 : 105
 
-      for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-          const index = (y * width + x) * 4
-          let red = pixels.data[index] * exposure
-          let green = pixels.data[index + 1] * exposure
-          let blue = pixels.data[index + 2] * exposure
+      state.lights.forEach((light) => {
+        if (!light.enabled) return
 
-          const normalizedX = (x - subjectCx) / subjectRx
-          const normalizedY = (y - subjectCy) / subjectRy
-          const subjectMask = Math.max(0, 1 - (normalizedX * normalizedX + normalizedY * normalizedY))
+        const lx = (light.x / 820) * width
+        const ly = (light.y / 520) * height
+        const distanceFactor = Math.pow(2.5 / Math.max(0.8, light.distance), 2)
+        const [r, g, b] = kelvinRgb(light.kelvin)
+        const alpha = Math.min(0.42, (light.intensity / 100) * 0.32 * distanceFactor)
 
-          if (subjectMask > 0) {
-            state.lights.forEach((light) => {
-              if (!light.enabled) return
+        ctx.save()
+        ctx.beginPath()
+        ctx.ellipse(subjectCx, subjectCy, subjectRx, subjectRy, 0, 0, Math.PI * 2)
+        ctx.clip()
 
-              const lx = (light.x / 820) * width
-              const ly = (light.y / 520) * height
-              const sourceX = lx - subjectCx
-              const sourceY = ly - subjectCy
-              const sourceLength = Math.max(1, Math.hypot(sourceX, sourceY))
-              const directionX = sourceX / sourceLength
-              const directionY = sourceY / sourceLength
-              const surfaceSide = normalizedX * directionX + normalizedY * directionY
-              const distanceFactor = Math.pow(2.5 / Math.max(0.8, light.distance), 2)
-              const sizeSoftness = 0.55 + (light.size / 100) * 0.45
-              const highlight = Math.max(0, surfaceSide) * (light.intensity / 100) * distanceFactor * sizeSoftness * subjectMask
-              const shadow = Math.max(0, -surfaceSide) * (light.intensity / 100) * distanceFactor * 0.08 * subjectMask
+        const dx = subjectCx - lx
+        const dy = subjectCy - ly
+        const length = Math.max(1, Math.hypot(dx, dy))
+        const ux = dx / length
+        const uy = dy / length
+        const spread = 90 + light.size * 1.6
 
-              const [kelvinR, kelvinG, kelvinB] = kelvinRgb(light.kelvin)
-              red += (kelvinR - 235) * highlight * 0.22
-              green += (kelvinG - 235) * highlight * 0.22
-              blue += (kelvinB - 235) * highlight * 0.22
-              red *= 1 - shadow
-              green *= 1 - shadow
-              blue *= 1 - shadow
-            })
-          }
+        const gradient = ctx.createLinearGradient(lx, ly, subjectCx - ux * spread, subjectCy - uy * spread)
+        gradient.addColorStop(0, `rgba(${r},${g},${b},${alpha})`)
+        gradient.addColorStop(0.55, `rgba(${r},${g},${b},${alpha * 0.48})`)
+        gradient.addColorStop(1, `rgba(${r},${g},${b},0)`)
+        ctx.globalCompositeOperation = 'soft-light'
+        ctx.fillStyle = gradient
+        ctx.fillRect(subjectCx - subjectRx, subjectCy - subjectRy, subjectRx * 2, subjectRy * 2)
 
-          pixels.data[index] = Math.max(0, Math.min(255, red))
-          pixels.data[index + 1] = Math.max(0, Math.min(255, green))
-          pixels.data[index + 2] = Math.max(0, Math.min(255, blue))
+        const sourceDistance = Math.hypot(lx - subjectCx, ly - subjectCy)
+        if (sourceDistance > 40) {
+          const shadowAngle = Math.atan2(subjectCy - ly, subjectCx - lx)
+          const shadowX = subjectCx + Math.cos(shadowAngle) * subjectRx * 0.75
+          const shadowY = subjectCy + Math.sin(shadowAngle) * subjectRy * 0.75
+          const shadow = ctx.createRadialGradient(shadowX, shadowY, 12, shadowX, shadowY, 95)
+          shadow.addColorStop(0, `rgba(25,28,34,${0.05 + light.intensity * 0.0012})`)
+          shadow.addColorStop(1, 'rgba(25,28,34,0)')
+          ctx.globalCompositeOperation = 'multiply'
+          ctx.fillStyle = shadow
+          ctx.fillRect(shadowX - 100, shadowY - 100, 200, 200)
         }
-      }
-
-      ctx.putImageData(pixels, 0, 0)
+        ctx.restore()
+      })
 
       ctx.globalCompositeOperation = 'source-over'
       const centerX = width / 2 + ((state.cameraX - 405) / 820) * width * 0.18

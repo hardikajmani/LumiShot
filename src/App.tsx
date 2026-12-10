@@ -131,10 +131,21 @@ function App() {
 
   const createBlankTab = () => {
     const tabId = `tab-${Date.now()}`
-    setTabs((current) => [...current.map((tab) => tab.id === activeWorkspaceTab ? { ...tab, name: projectName, state: snapshotState() } : tab), { id: tabId, name: 'Untitled setup', state: null }])
+    state.resetWorkspace()
+    const blankState = snapshotState()
+    blankState.subjectImage = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=1200&q=88'
+    blankState.subjectKind = 'portrait'
+    blankState.subjectVisible = true
+    blankState.cameraVisible = true
+    blankState.selectedObject = null
+    blankState.selectedLightId = null
+    blankState.lights = []
+    blankState.activePreset = 'Blank studio'
+    blankState.backdropColor = '#8f9698'
+    blankState.backdropTexture = 'none'
+    setTabs((current) => [...current.map((tab) => tab.id === activeWorkspaceTab ? { ...tab, name: projectName, state: snapshotState() } : tab), { id: tabId, name: 'Untitled setup', state: blankState }])
     setActiveWorkspaceTab(tabId)
     setProjectName('Untitled setup')
-    state.resetWorkspace()
   }
 
   const captureSnapshot = () => {
